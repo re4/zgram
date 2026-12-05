@@ -20,10 +20,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "data/data_thread.h"
 #include "data/data_user.h"
+#include "dialogs/dialogs_row.h"
 #include "dialogs/ui/dialogs_video_userpic.h"
 #include "dialogs/dialogs_list.h"
 #include "dialogs/dialogs_quick_action.h"
-#include "dialogs/dialogs_row.h"
 #include "dialogs/dialogs_three_state_icon.h"
 #include "history/view/history_view_item_preview.h"
 #include "history/view/history_view_send_action.h"
@@ -47,6 +47,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/unread_badge.h"
 #include "ui/unread_badge_paint.h"
 #include "ui/unread_counter_format.h"
+
 #include "styles/style_dialogs.h"
 #include "styles/style_dialogs_layout.h"
 #include "styles/style_widgets.h"
@@ -750,7 +751,7 @@ void PaintRow(
 				availableWidth,
 				context.width,
 				color,
-				context.paused)) {
+				context.now)) {
 			auto &cache = thread->cloudDraftTextCache();
 			if (cache.isEmpty()) {
 				using namespace TextUtilities;
@@ -959,6 +960,7 @@ void PaintRow(
 			.customEmojiRepaint = customEmojiRepaint,
 			.now = context.now,
 			.paused = context.paused,
+			.spam = (history && history->peer->isSpamMarked()),
 		});
 		rectForName.setWidth(rectForName.width() - badgeWidth);
 	};
@@ -1120,8 +1122,16 @@ void PaintRow(
 		}
 		p.setClipping(false);
 	}
-	if (const auto quick = context.quickActionContext;
-			quick && quick->ripple && quick->rippleFg) {
+	const auto quick = context.quickActionContext;
+	if (quick && quick->staticFeedback && quick->icon) {
+		const auto size = st::dialogsQuickActionRippleSize;
+		const auto x = style::RightToLeft()
+			? 0
+			: geometry.width() - size;
+		const auto rect = QRect(x, 0, size, geometry.height());
+		p.fillRect(rect, ResolveQuickActionBg(quick->label));
+		DrawQuickAction(p, rect, quick->icon.get(), quick->label);
+	} else if (quick && quick->ripple && quick->rippleFg) {
 		const auto ripple = ResolveQuickActionBg(quick->label);
 		const auto size = st::dialogsQuickActionRippleSize;
 		const auto x = geometry.width() - size;

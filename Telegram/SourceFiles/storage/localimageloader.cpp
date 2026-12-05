@@ -7,41 +7,41 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "storage/localimageloader.h"
 
-#include "api/api_text_entities.h"
 #include "api/api_sending.h"
-#include "data/data_document.h"
-#include "data/data_session.h"
-#include "data/data_user.h"
+#include "api/api_text_entities.h"
+#include "base/random.h"
+#include "base/unixtime.h"
+#include "boxes/abstract_box.h"
+#include "boxes/premium_limits_box.h"
+#include "boxes/send_files_box.h"
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "core/file_utilities.h"
 #include "core/mime_type.h"
-#include "base/unixtime.h"
-#include "base/random.h"
-#include "editor/scene/scene_item_sticker.h"
+#include "data/data_document.h"
+#include "data/data_session.h"
+#include "data/data_user.h"
 #include "editor/scene/scene.h"
+#include "editor/scene/scene_item_sticker.h"
 #include "editor/video/video_editor_common.h"
+#include "history/history.h"
+#include "history/history_item.h"
+#include "lang/lang_keys.h"
+#include "lottie/lottie_animation.h"
+#include "main/main_session.h"
+#include "mainwidget.h"
+#include "mainwindow.h"
 #include "media/audio/media_audio.h"
 #include "media/clip/media_clip_reader.h"
 #include "media/media_video_encode.h"
 #include "mtproto/facade.h"
-#include "lottie/lottie_animation.h"
-#include "history/history.h"
-#include "history/history_item.h"
-#include "boxes/abstract_box.h"
-#include "boxes/send_files_box.h"
-#include "boxes/premium_limits_box.h"
-#include "ui/boxes/confirm_box.h"
-#include "ui/chat/attach/attach_prepare.h"
-#include "ui/image/image_prepare.h"
-#include "lang/lang_keys.h"
 #include "storage/file_download.h"
 #include "storage/storage_folder_archive.h"
 #include "storage/storage_media_prepare.h"
+#include "ui/boxes/confirm_box.h"
+#include "ui/chat/attach/attach_prepare.h"
+#include "ui/image/image_prepare.h"
 #include "window/themes/window_theme_preview.h"
-#include "mainwidget.h"
-#include "mainwindow.h"
-#include "main/main_session.h"
 
 #include <QtCore/QBuffer>
 #include <QtGui/QImageWriter>
@@ -547,6 +547,7 @@ FileLoadTask::FileLoadTask(Args &&args)
 , _caption(std::move(args.caption))
 , _spoiler(args.spoiler)
 , _forceFile(args.forceFile)
+, _requireOggOpus(args.requireOggOpus)
 , _sendLargePhotos(args.sendLargePhotos)
 , _animationJob(std::move(args.animationJob))
 , _animationAsGif(args.animationAsGif)
@@ -824,6 +825,27 @@ void FileLoadTask::process(ProcessArgs &&args) {
 	auto fullimagebytes = QByteArray();
 	auto fullimageformat = QByteArray();
 	auto info = _filepath.isEmpty() ? QFileInfo() : QFileInfo(_filepath);
+	if (isVoice && !_filepath.isEmpty()) {
+		const auto media = info.isFile()
+			? Media::Player::PrepareForSending(_filepath, {})
+			: Ui::PreparedFileInformation();
+		using Song = Ui::PreparedFileInformation::Song;
+		const auto song = std::get_if<Song>(&media.media);
+		if (!song
+			|| song->duration <= 0
+			|| (_requireOggOpus && !song->isOggOpus)) {
+			_invalidVoiceFile = true;
+			_result->filesize = -1;
+			return;
+		}
+		_duration = song->duration;
+		if (_requireOggOpus) {
+			const auto location = Core::FileLocation(_filepath);
+			_waveform = audioCountWaveform(location, {});
+		} else {
+			_waveform = GenerateVoiceWaveform();
+		}
+	}
 	if (info.exists()) {
 		if (info.isDir()) {
 			_result->filesize = -1;
@@ -837,19 +859,12 @@ void FileLoadTask::process(ProcessArgs &&args) {
 		if (!_information) {
 			_information = readMediaInformation(Core::MimeTypeForFile(info).name());
 		}
-		filemime = isVoice
-			? VoiceMimeType(info, _information->filemime)
-			: _information->filemime;
-		if (isVoice) {
-			const auto song = std::get_if<Ui::PreparedFileInformation::Song>(
-				&_information->media);
-			if (!song || song->duration <= 0) {
-				filesize = 0;
-			} else {
-				_duration = song->duration;
-				_waveform = GenerateVoiceWaveform();
-			}
-		} else if (auto image = std::get_if<Ui::PreparedFileInformation::Image>(
+		filemime = !isVoice
+			? _information->filemime
+			: _requireOggOpus
+			? u"audio/ogg"_q
+			: VoiceMimeType(info, _information->filemime);
+		if (auto image = std::get_if<Ui::PreparedFileInformation::Image>(
 				&_information->media)) {
 			fullimage = base::take(image->data);
 			fullimagebytes = base::take(image->bytes);
@@ -1061,7 +1076,8 @@ void FileLoadTask::process(ProcessArgs &&args) {
 					|| convertForGif)
 				&& !video->isWebmSticker
 				&& (filesize < Media::Encode::MaxTranscodeSourceSize());
-			if (!_forceFile
+			if (args.allowVideoTranscode
+				&& !_forceFile
 				&& !video->thumbnail.isNull()
 				&& (convert
 					|| Editor::VideoEdited(
@@ -1242,8 +1258,15 @@ void FileLoadTask::process(ProcessArgs &&args) {
 
 	if (isVoice) {
 		const auto seconds = _duration / 1000;
-		auto flags = MTPDdocumentAttributeAudio::Flag::f_voice | MTPDdocumentAttributeAudio::Flag::f_waveform;
-		attributes[0] = MTP_documentAttributeAudio(MTP_flags(flags), MTP_int(seconds), MTPstring(), MTPstring(), MTP_bytes(documentWaveformEncode5bit(_waveform)));
+		using Flag = MTPDdocumentAttributeAudio::Flag;
+		const auto flags = Flag::f_voice
+			| (_waveform.isEmpty() ? Flag() : Flag::f_waveform);
+		attributes[0] = MTP_documentAttributeAudio(
+			MTP_flags(flags),
+			MTP_int(seconds),
+			MTPstring(),
+			MTPstring(),
+			MTP_bytes(documentWaveformEncode5bit(_waveform)));
 		attributes.resize(1);
 		document = MTP_document(
 			MTP_flags(0),
@@ -1315,7 +1338,9 @@ void FileLoadTask::finish() {
 	const auto premium = session->user()->isPremium();
 	if (!_result || !_result->filesize || _result->filesize < 0) {
 		Ui::show(
-			Ui::MakeInformBox((_result && _result->archive)
+			Ui::MakeInformBox(_invalidVoiceFile
+				? tr::lng_send_voice_file_failed(tr::now)
+				: (_result && _result->archive)
 				? tr::lng_folder_archive_failed(tr::now)
 				: tr::lng_send_image_empty(tr::now, lt_name, _filepath)),
 			Ui::LayerOption::KeepOther);

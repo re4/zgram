@@ -8,51 +8,52 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/main_window.h"
 
 #include "api/api_updates.h"
-#include "storage/localstorage.h"
-#include "platform/platform_specific.h"
-#include "ui/platform/ui_platform_window.h"
-#include "ui/platform/ui_platform_window_title.h"
-#include "platform/platform_window_title.h"
-#include "history/history.h"
-#include "info/media/info_media_widget.h" // SharedMediaTitle.
-#include "window/window_saved_windows.h"
-#include "window/window_separate_id.h"
-#include "window/window_session_controller.h"
-#include "window/window_lock_widgets.h"
-#include "window/window_controller.h"
-#include "main/main_account.h" // Account::sessionValue.
-#include "main/main_domain.h"
+#include "apiwrap.h"
+#include "base/crc32hash.h"
+#include "base/options.h"
 #include "core/application.h"
 #include "core/power_user_settings.h"
 #include "core/sandbox.h"
 #include "core/shortcuts.h"
 #include "core/update_channel.h"
-#include "lang/lang_keys.h"
-#include "data/data_session.h"
 #include "data/data_forum_topic.h"
 #include "data/data_saved_sublist.h"
+#include "data/data_session.h"
 #include "data/data_user.h"
 #include "dialogs/dialogs_row.h"
+#include "history/history.h"
+#include "info/media/info_media_widget.h" // SharedMediaTitle.
+#include "lang/lang_keys.h"
+#include "main/main_account.h" // Account::sessionValue.
+#include "main/main_domain.h"
 #include "main/main_session.h"
 #include "main/main_session_settings.h"
+#include "mainwidget.h" // session->content()->windowShown().
+#include "platform/platform_specific.h"
+#include "platform/platform_window_title.h"
 #include "settings/sections/settings_power_user.h"
-#include "base/options.h"
-#include "base/crc32hash.h"
+#include "storage/localstorage.h"
+#include "tray.h"
 #include "ui/boxes/confirm_box.h"
-#include "ui/toast/toast.h"
-#include "ui/widgets/shadow.h"
 #include "ui/controls/title_sub_widget.h"
 #include "ui/controls/window_outdated_bar.h"
 #include "ui/controls/window_screen_reader_bar.h"
+#include "ui/platform/ui_platform_window.h"
+#include "ui/platform/ui_platform_window_title.h"
+#include "ui/toast/toast.h"
+#include "ui/widgets/shadow.h"
 #include "ui/painter.h"
 #include "ui/screen_reader_mode.h"
 #include "ui/ui_utility.h"
 #include "ui/unread_counter_format.h"
-#include "apiwrap.h"
-#include "mainwidget.h" // session->content()->windowShown().
-#include "tray.h"
-#include "styles/style_window.h"
+#include "window/window_controller.h"
+#include "window/window_lock_widgets.h"
+#include "window/window_saved_windows.h"
+#include "window/window_separate_id.h"
+#include "window/window_session_controller.h"
+
 #include "styles/style_dialogs.h" // ChildSkip().x() for new child windows.
+#include "styles/style_window.h"
 
 #ifdef Q_OS_MACOS
 #include "platform/mac/global_menu_mac.h"
@@ -535,6 +536,7 @@ bool MainWindow::hideNoQuit() {
 	if (workMode == Mode::TrayOnly || workMode == Mode::WindowAndTray) {
 		if (minimizeToTray()) {
 			if (const auto controller = sessionController()) {
+				controller->closeNews();
 				controller->clearSectionStack();
 			}
 			return true;
@@ -554,6 +556,7 @@ bool MainWindow::hideNoQuit() {
 	controller().updateIsActiveBlur();
 	updateGlobalMenu();
 	if (const auto controller = sessionController()) {
+		controller->closeNews();
 		controller->clearSectionStack();
 	}
 	return true;
@@ -1008,15 +1011,14 @@ void MainWindow::updateTitle() {
 		? TitleFromSeparateSharedMedia(settings, session->windowId())
 		: QString();
 	if (!separateSharedMediaTitle.isEmpty()) {
-		setTitle(separateSharedMediaTitle + suffix);
+		setDialogTitle(separateSharedMediaTitle + suffix, nullptr);
 		return;
 	}
-	const auto key = (session && !settings.hideChatName)
-		? session->activeChatCurrent()
-		: Dialogs::Key();
+	const auto key = session ? session->activeChatCurrent() : Dialogs::Key();
 	const auto thread = key ? key.thread() : nullptr;
-	if (!thread) {
-		setTitle((user.isEmpty() ? u"Telegram"_q : user) + added + suffix);
+	if (!thread || settings.hideChatName) {
+		const auto title = user.isEmpty() ? u"Telegram"_q : user;
+		setDialogTitle(title + added + suffix, thread);
 		return;
 	}
 	const auto history = thread->owningHistory();
@@ -1036,7 +1038,11 @@ void MainWindow::updateTitle() {
 		: !added.isEmpty()
 		? u" \u2013"_q
 		: QString();
-	setTitle(primary + middle + added + suffix);
+	setDialogTitle(primary + middle + added + suffix, thread);
+}
+
+void MainWindow::setDialogTitle(const QString &text, Data::Thread *) {
+	setTitle(text);
 }
 
 QRect MainWindow::computeDesktopRect() const {

@@ -9,13 +9,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0) && !defined DESKTOP_APP_DISABLE_PRIVATE_QT_API
 
-#include "ui/rhi/rhi_shader.h"
-#include "ui/painter.h"
+#include "base/debug_log.h"
 #include "data/data_peer_values.h"
 #include "media/streaming/media_streaming_common.h"
 #include "media/view/media_view_video_stream.h"
 #include "platform/platform_overlay_widget.h"
-#include "base/debug_log.h"
+#include "ui/rhi/rhi_shader.h"
+#include "ui/painter.h"
+
 #include "styles/style_media_view.h"
 
 #include <rhi/qrhi.h>
@@ -522,8 +523,13 @@ void OverlayWidget::RendererRhi::render(
 	if (!rhi || rhi->isDeviceLost() || !rt || !cb) {
 		return;
 	}
+	const auto clear = [&] {
+		cb->beginPass(rt, QColor(0, 0, 0, 0), { 1.0f, 0 });
+		cb->endPass();
+	};
 	initialize(rhi, rt, cb);
 	if (!_initialized) {
+		clear();
 		return;
 	}
 	const auto guard = gsl::finally([&] {
@@ -532,8 +538,7 @@ void OverlayWidget::RendererRhi::render(
 		}
 	});
 	if (_owner->_hideWorkaround) {
-		cb->beginPass(rt, QColor(0, 0, 0, 0), { 1.0f, 0 });
-		cb->endPass();
+		clear();
 		return;
 	}
 	_rhi = rhi;
@@ -566,6 +571,7 @@ void OverlayWidget::RendererRhi::render(
 
 	_owner->paint(this);
 	if (!_initialized) {
+		clear();
 		return;
 	}
 
@@ -578,6 +584,7 @@ void OverlayWidget::RendererRhi::render(
 		blackImage.fill(Qt::black);
 		auto *blackTex = acquirePoolTexture(QSize(1, 1));
 		if (!blackTex) {
+			clear();
 			return;
 		}
 		_rub->uploadTexture(

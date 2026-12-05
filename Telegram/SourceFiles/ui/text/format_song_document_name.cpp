@@ -7,12 +7,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/text/format_song_document_name.h"
 
+#include "core/larp_zone.h"
 #include "data/data_document.h"
 #include "data/data_peer.h"
 #include "data/data_session.h"
-#include "history/history_item_helpers.h"
 #include "history/history_item.h"
-#include "core/larp_zone.h"
+#include "history/history_item_helpers.h"
 #include "lang/lang_keys.h"
 #include "ui/text/text_utilities.h"
 
