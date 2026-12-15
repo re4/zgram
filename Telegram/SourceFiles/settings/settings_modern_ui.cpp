@@ -153,7 +153,7 @@ Hero::Hero(QWidget *parent, HeroArgs &&args)
 }
 
 void Hero::paintEvent(QPaintEvent *) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	PaintSurface(
 		p,
 		rect(),
@@ -308,7 +308,7 @@ QAccessible::Role ActionCard::accessibilityRole() {
 #endif
 
 void ActionCard::paintEvent(QPaintEvent *) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	const auto over = (isOver() || isDown()) && !isDisabled();
 	PaintSurface(
 		p,
@@ -451,7 +451,7 @@ not_null<Ui::VerticalLayout*> Panel::body() {
 }
 
 void Panel::paintEvent(QPaintEvent *) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	PaintSurface(
 		p,
 		rect(),
@@ -499,7 +499,7 @@ void Badge::paintEvent(QPaintEvent *) {
 	if (_text.isEmpty()) {
 		return;
 	}
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	const auto color = ToneColor(_tone);
 	p.setRenderHint(QPainter::Antialiasing);
 	p.setPen(Qt::NoPen);
@@ -507,7 +507,8 @@ void Badge::paintEvent(QPaintEvent *) {
 	p.drawRoundedRect(rect(), height() / 2., height() / 2.);
 	p.setFont(st::zgramBadgeFont);
 	p.setPen(color);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		st::zgramBadgePadding.left(),
 		st::zgramBadgePadding.top(),
 		width(),

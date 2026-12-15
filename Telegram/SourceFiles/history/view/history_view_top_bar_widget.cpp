@@ -790,7 +790,8 @@ void TopBarWidget::paintTopBar(QPainter &p) {
 				archiveColor);
 			p.setFont(st::topBarLocalArchiveFont);
 			p.setPen(archiveColor);
-			p.drawTextLeft(
+			Ui::DrawTextLeft(
+				p,
 				archiveLeft
 					+ st::topBarLocalArchivePadding.left()
 					+ st::topBarLocalArchive.width()
