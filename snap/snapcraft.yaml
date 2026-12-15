@@ -167,7 +167,7 @@ parts:
   patches:
     source: https://github.com/desktop-app/patches.git
     source-depth: 1
-    source-commit: cb0462cbe5e54f7db94d91a5986ecd32ce65943b
+    source-commit: 9fe617ab53d7699e9f7d39c6f6f4104b1b48e50b
     plugin: nil
     override-pull: |
       craftctl default
@@ -197,7 +197,7 @@ parts:
   dav1d:
     source: https://github.com/videolan/dav1d.git
     source-depth: 1
-    source-tag: 1.5.4
+    source-tag: 1.5.5
     plugin: meson
     build-packages:
       - meson
@@ -213,7 +213,7 @@ parts:
   ffmpeg:
     source: https://github.com/FFmpeg/FFmpeg.git
     source-depth: 1
-    source-commit: e22a4510c982b048945052bd6a503475014b7ba0
+    source-commit: b591b1fc0f69af869a2462963b96ef8aeeb456b6
     plugin: autotools
     build-packages:
       - nasm
@@ -230,6 +230,7 @@ parts:
       - --disable-network
       - --disable-autodetect
       - --disable-everything
+      - --disable-iamf
       - --extra-libs=-lm
       - --enable-libdav1d
       - --enable-libopenh264
@@ -365,6 +366,10 @@ parts:
     source-depth: 1
     source-commit: e3dc0a85b7032e98380dec011bc8f2c2ee0d8fca
     source-subdir: contrib/minizip
+    after: [patches]
+    override-pull: |
+      craftctl default
+      git -C "$CRAFT_PART_SRC" apply "$CRAFT_STAGE"/patches/minizip/*.patch
     plugin: autotools
     autotools-configure-parameters:
       - --prefix=/usr
@@ -419,6 +424,12 @@ parts:
   opus:
     source: https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz
     source-checksum: sha256/6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1
+    after: [patches]
+    override-pull: |
+      craftctl default
+      for patch in "$CRAFT_STAGE"/patches/opus/*.patch; do
+        patch -d "$CRAFT_PART_SRC" -p1 < "$patch"
+      done
     plugin: autotools
     build-environment:
       - CFLAGS: ${CFLAGS:+$CFLAGS }-O2 -DUSE_WEIGHTS_FILE
@@ -434,7 +445,7 @@ parts:
   qt:
     source: https://github.com/qt/qt5.git
     source-depth: 1
-    source-tag: v6.12.0
+    source-tag: v6.12.1
     source-submodules:
       - qtbase
       - qtdeclarative
@@ -530,13 +541,9 @@ parts:
     override-build: |
       cargo init --lib --vcs none --name tdesktop_rust
       printf 'pub use ::tlottie;\npub use ::wallet_engine;\npub use ::tinyasr;\npub use ::tinylid;\npub use ::tmath_c;\npub use ::tmarkdown_c;\n' > src/lib.rs
-      cargo add --path ../../tlottie/src --features c-api
-      cargo add --path ../../wallet-engine/src
-      cargo add --path ../../tinyasr/src --features c-api
-      cargo add --path ../../tinylid/src --features c-api
-      cargo add --path ../../tmath/src/ffi
-      cargo add --path ../../tmarkdown/src/ffi
-      cargo rustc --lib --release \
+      sed -E 's@path = "\.\./([^/"]+)@path = "../../\1/src@g' "$CRAFT_STAGE/patches/tdesktop_rust/Cargo.toml" > Cargo.toml
+      cp "$CRAFT_STAGE/patches/tdesktop_rust/Cargo.lock" .
+      cargo rustc --locked --lib --release \
         --crate-type staticlib --crate-type cdylib \
         -- --print native-static-libs
       LIBDIR="$CRAFT_PART_INSTALL/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR"
@@ -553,6 +560,7 @@ parts:
         --library --out-dir "$INCLUDEDIR/wallet_engine" \
         target/release/libtdesktop_rust.so
     after:
+      - patches
       - tlottie
       - wallet-engine
       - tinyasr
@@ -618,7 +626,7 @@ parts:
   webrtc:
     source: https://github.com/desktop-app/tg_owt.git
     source-depth: 1
-    source-commit: a9aea5d1b0bb02a9646941906d671186e9b8bace
+    source-commit: b0f60203a4348eb4062346a18276170a499f9234
     plugin: cmake
     build-environment:
       - CXXFLAGS: ${CXXFLAGS:+$CXXFLAGS }-include /usr/include/c++/$(c++ -dumpversion)/math.h
@@ -633,6 +641,7 @@ parts:
       - -DCMAKE_INSTALL_PREFIX=/usr
     prime: [-./*]
     after:
+      - dav1d
       - ffmpeg
       - mozjpeg
       - opus
