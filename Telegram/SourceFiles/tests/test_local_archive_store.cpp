@@ -310,11 +310,12 @@ bool RetentionAfterPurge(Storage::Databases &databases, const QString &path) {
 	store.archive(std::move(old), true);
 	store.archive(Snapshot(peer, 3), true);
 	store.markPeerDeleted(peer, MsgId(2));
-	auto saved = std::optional<LocalArchiveSearchResult>();
 	auto passed = Check(Wait([&] {
-		saved = Read(store, peer);
-		return saved && saved->entries.size() == 3 && Counts(store, peer, 3, 2);
-	}), "partial purge retains messages up to the boundary");
+		return Counts(store, peer, 3, 2);
+	}), "partial purge marks two messages");
+	const auto saved = Read(store, peer);
+	passed &= Check(saved && saved->entries.size() == 3,
+		"partial purge retains messages up to the boundary");
 	if (saved) {
 		for (const auto &entry : saved->entries) {
 			passed &= Check(entry.deleted == (entry.id.msg <= MsgId(2)),
